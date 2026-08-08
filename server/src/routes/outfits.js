@@ -1,47 +1,49 @@
-import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
-import { db } from '../db.js';
+import { supabase } from '../supabaseClient.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { HttpError } from '../utils/httpError.js';
 
 export const outfitsRouter = Router();
 
-const randomByCategoryStmt = db.prepare(
-  `SELECT id, name, category, color, season, image_url AS imageUrl FROM garments WHERE category = ? ORDER BY RANDOM() LIMIT 1`
-);
+const FAVORITE_SELECT = `
+  id, created_at,
+  top:garments!top_id(id, name, image_url, color),
+  bottom:garments!bottom_id(id, name, image_url, color),
+  shoes:garments!shoes_id(id, name, image_url, color)
+`;
 
-const garmentByIdAndCategoryStmt = db.prepare(
-  `SELECT id FROM garments WHERE id = ? AND category = ?`
-);
+function toPublicGarment(row) {
+  if (!row) return null;
+  return { id: row.id, name: row.name, imageUrl: row.image_url, color: row.color };
+}
 
-const insertFavoriteStmt = db.prepare(`
-  INSERT INTO favorite_outfits (id, top_id, bottom_id, shoes_id)
-  VALUES (@id, @topId, @bottomId, @shoesId)
-`);
-
-const listFavoritesStmt = db.prepare(`
-  SELECT
-    f.id AS id,
-    f.created_at AS createdAt,
-    t.id AS topId, t.name AS topName, t.image_url AS topImageUrl, t.color AS topColor,
-    b.id AS bottomId, b.name AS bottomName, b.image_url AS bottomImageUrl, b.color AS bottomColor,
-    s.id AS shoesId, s.name AS shoesName, s.image_url AS shoesImageUrl, s.color AS shoesColor
-  FROM favorite_outfits f
-  JOIN garments t ON t.id = f.top_id
-  JOIN garments b ON b.id = f.bottom_id
-  JOIN garments s ON s.id = f.shoes_id
-  ORDER BY f.created_at DESC
-`);
-
-const deleteFavoriteStmt = db.prepare(`DELETE FROM favorite_outfits WHERE id = ?`);
-
-function shapeFavoriteRow(row) {
+function toPublicFavorite(row) {
   return {
     id: row.id,
-    createdAt: row.createdAt,
-    top: { id: row.topId, name: row.topName, imageUrl: row.topImageUrl, color: row.topColor },
-    bottom: { id: row.bottomId, name: row.bottomName, imageUrl: row.bottomImageUrl, color: row.bottomColor },
-    shoes: { id: row.shoesId, name: row.shoesName, imageUrl: row.shoesImageUrl, color: row.shoesColor },
+    createdAt: row.created_at,
+    top: toPublicGarment(row.top),
+    bottom: toPublicGarment(row.bottom),
+    shoes: toPublicGarment(row.shoes),
+  };
+}
+
+async function pickRandomGarment(category) {
+  const { data, error } = await supabase
+    .from('garments')
+    .select('id, name, category, color, season, image_url')
+    .eq('category', category);
+
+  if (error) throw new HttpError(500, error.message);
+  if (!data.length) return null;
+
+  const chosen = data[Math.floor(Math.random() * data.length)];
+  return {
+    id: chosen.id,
+    name: chosen.name,
+    category: chosen.category,
+    color: chosen.color,
+    season: chosen.season,
+    imageUrl: chosen.image_url,
   };
 }
 
@@ -49,9 +51,11 @@ function shapeFavoriteRow(row) {
 outfitsRouter.get(
   '/random',
   asyncHandler(async (_req, res) => {
-    const top = randomByCategoryStmt.get('superior');
-    const bottom = randomByCategoryStmt.get('inferior');
-    const shoes = randomByCategoryStmt.get('calzado');
+    const [top, bottom, shoes] = await Promise.all([
+      pickRandomGarment('superior'),
+      pickRandomGarment('inferior'),
+      pickRandomGarment('calzado'),
+    ]);
 
     if (!top || !bottom || !shoes) {
       throw new HttpError(
@@ -67,7 +71,13 @@ outfitsRouter.get(
 outfitsRouter.get(
   '/favorites',
   asyncHandler(async (_req, res) => {
-    res.json(listFavoritesStmt.all().map(shapeFavoriteRow));
+    const { data, error } = await supabase
+      .from('favorite_outfits')
+      .select(FAVORITE_SELECT)
+      .order('created_at', { ascending: false });
+
+    if (error) throw new HttpError(500, error.message);
+    res.json(data.map(toPublicFavorite));
   })
 );
 
@@ -79,17 +89,25 @@ outfitsRouter.post(
     if (!topId || !bottomId || !shoesId) {
       throw new HttpError(400, 'topId, bottomId y shoesId son obligatorios.');
     }
-    if (
-      !garmentByIdAndCategoryStmt.get(topId, 'superior') ||
-      !garmentByIdAndCategoryStmt.get(bottomId, 'inferior') ||
-      !garmentByIdAndCategoryStmt.get(shoesId, 'calzado')
-    ) {
+
+    const [{ data: top }, { data: bottom }, { data: shoes }] = await Promise.all([
+      supabase.from('garments').select('id').eq('id', topId).eq('category', 'superior').maybeSingle(),
+      supabase.from('garments').select('id').eq('id', bottomId).eq('category', 'inferior').maybeSingle(),
+      supabase.from('garments').select('id').eq('id', shoesId).eq('category', 'calzado').maybeSingle(),
+    ]);
+
+    if (!top || !bottom || !shoes) {
       throw new HttpError(400, 'Alguna prenda no existe o no pertenece a su categoría.');
     }
 
-    const id = randomUUID();
-    insertFavoriteStmt.run({ id, topId, bottomId, shoesId });
-    res.status(201).json(shapeFavoriteRow(listFavoritesStmt.all().find((row) => row.id === id)));
+    const { data, error } = await supabase
+      .from('favorite_outfits')
+      .insert({ top_id: topId, bottom_id: bottomId, shoes_id: shoesId })
+      .select(FAVORITE_SELECT)
+      .single();
+
+    if (error) throw new HttpError(500, error.message);
+    res.status(201).json(toPublicFavorite(data));
   })
 );
 
@@ -97,10 +115,15 @@ outfitsRouter.post(
 outfitsRouter.delete(
   '/favorites/:id',
   asyncHandler(async (req, res) => {
-    const result = deleteFavoriteStmt.run(req.params.id);
-    if (result.changes === 0) {
-      throw new HttpError(404, 'Favorito no encontrado.');
-    }
+    const { data, error } = await supabase
+      .from('favorite_outfits')
+      .delete()
+      .eq('id', req.params.id)
+      .select('id')
+      .maybeSingle();
+
+    if (error) throw new HttpError(500, error.message);
+    if (!data) throw new HttpError(404, 'Favorito no encontrado.');
     res.status(204).send();
   })
 );

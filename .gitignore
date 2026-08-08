@@ -13,11 +13,7 @@ server/node_modules/
 client/dist/
 server/dist/
 
-# database
-server/data/*.sqlite
-server/data/*.sqlite-journal
-
-# uploaded images (user content, not source)
+# uploaded images (local-disk fallback only; user content, not source)
 server/uploads/*
 !server/uploads/.gitkeep
 

@@ -7,6 +7,7 @@ import { errorHandler } from './middleware/errorHandler.js';
 import { garmentsRouter } from './routes/garments.js';
 import { outfitsRouter } from './routes/outfits.js';
 import { uploadsDir } from './services/imageStorage.js';
+import { supabaseConfigured } from './supabaseClient.js';
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -28,7 +29,16 @@ app.use('/api/outfits/favorites', (req, res, next) => (req.method === 'POST' ? w
 
 app.use('/uploads', express.static(uploadsDir, { maxAge: '1d' }));
 
-app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
+app.get('/api/health', (_req, res) => res.json({ status: 'ok', database: supabaseConfigured ? 'supabase' : 'unconfigured' }));
+
+app.use('/api', (_req, res, next) => {
+  if (!supabaseConfigured) {
+    return res.status(503).json({
+      error: 'La base de datos no está configurada. Completa SUPABASE_URL y SUPABASE_ANON_KEY en server/.env.',
+    });
+  }
+  return next();
+});
 app.use('/api/garments', garmentsRouter);
 app.use('/api/outfits', outfitsRouter);
 
