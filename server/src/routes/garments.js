@@ -1,33 +1,26 @@
-import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { CATEGORIES, SEASONS } from '../constants.js';
-import { db } from '../db.js';
 import { uploadGarmentImage } from '../middleware/upload.js';
 import { deleteGarmentImage, saveGarmentImage } from '../services/imageStorage.js';
+import { supabase } from '../supabaseClient.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { HttpError } from '../utils/httpError.js';
 
 export const garmentsRouter = Router();
 
-const listStmt = db.prepare(`
-  SELECT id, name, category, color, season, image_url AS imageUrl, created_at AS createdAt
-  FROM garments
-  WHERE (@category IS NULL OR category = @category)
-    AND (@color IS NULL OR color = @color)
-    AND (@season IS NULL OR season = @season OR season = 'todas')
-  ORDER BY created_at DESC
-`);
+const SELECT_PUBLIC_FIELDS = 'id, name, category, color, season, image_url, created_at';
 
-const insertStmt = db.prepare(`
-  INSERT INTO garments (id, name, category, color, season, image_url, image_public_id)
-  VALUES (@id, @name, @category, @color, @season, @imageUrl, @imagePublicId)
-`);
-
-const findByIdStmt = db.prepare(
-  `SELECT id, name, category, color, season, image_url AS imageUrl, image_public_id AS imagePublicId FROM garments WHERE id = ?`
-);
-
-const deleteStmt = db.prepare(`DELETE FROM garments WHERE id = ?`);
+function toPublicGarment(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    category: row.category,
+    color: row.color,
+    season: row.season,
+    imageUrl: row.image_url,
+    createdAt: row.created_at,
+  };
+}
 
 // GET /api/garments?category=&color=&season=
 garmentsRouter.get(
@@ -40,12 +33,20 @@ garmentsRouter.get(
     if (season && !SEASONS.includes(season)) {
       throw new HttpError(400, `season inválida. Usa una de: ${SEASONS.join(', ')}`);
     }
-    const garments = listStmt.all({
-      category: category ?? null,
-      color: color ? String(color).toLowerCase() : null,
-      season: season ?? null,
-    });
-    res.json(garments);
+
+    let query = supabase
+      .from('garments')
+      .select(SELECT_PUBLIC_FIELDS)
+      .order('created_at', { ascending: false });
+
+    if (category) query = query.eq('category', category);
+    if (color) query = query.eq('color', String(color).toLowerCase());
+    if (season) query = query.in('season', [season, 'todas']);
+
+    const { data, error } = await query;
+    if (error) throw new HttpError(500, error.message);
+
+    res.json(data.map(toPublicGarment));
   })
 );
 
@@ -68,19 +69,25 @@ garmentsRouter.post(
 
     const { url, publicId } = await saveGarmentImage(req.file);
 
-    const garment = {
-      id: randomUUID(),
-      name: (name?.trim() || 'Prenda sin nombre').slice(0, 80),
-      category,
-      color: color?.trim().toLowerCase().slice(0, 40) || null,
-      season: season || 'todas',
-      imageUrl: url,
-      imagePublicId: publicId,
-    };
+    const { data, error } = await supabase
+      .from('garments')
+      .insert({
+        name: (name?.trim() || 'Prenda sin nombre').slice(0, 80),
+        category,
+        color: color?.trim().toLowerCase().slice(0, 40) || null,
+        season: season || 'todas',
+        image_url: url,
+        image_path: publicId,
+      })
+      .select(SELECT_PUBLIC_FIELDS)
+      .single();
 
-    insertStmt.run(garment);
-    const { imagePublicId, ...publicGarment } = garment;
-    res.status(201).json(publicGarment);
+    if (error) {
+      deleteGarmentImage({ url, publicId });
+      throw new HttpError(500, error.message);
+    }
+
+    res.status(201).json(toPublicGarment(data));
   })
 );
 
@@ -88,12 +95,19 @@ garmentsRouter.post(
 garmentsRouter.delete(
   '/:id',
   asyncHandler(async (req, res) => {
-    const garment = findByIdStmt.get(req.params.id);
-    if (!garment) {
-      throw new HttpError(404, 'Prenda no encontrada.');
-    }
-    deleteStmt.run(garment.id);
-    deleteGarmentImage({ url: garment.imageUrl, publicId: garment.imagePublicId });
+    const { data: garment, error: findError } = await supabase
+      .from('garments')
+      .select('id, image_url, image_path')
+      .eq('id', req.params.id)
+      .maybeSingle();
+
+    if (findError) throw new HttpError(500, findError.message);
+    if (!garment) throw new HttpError(404, 'Prenda no encontrada.');
+
+    const { error: deleteError } = await supabase.from('garments').delete().eq('id', garment.id);
+    if (deleteError) throw new HttpError(500, deleteError.message);
+
+    deleteGarmentImage({ url: garment.image_url, publicId: garment.image_path });
     res.status(204).send();
   })
 );
