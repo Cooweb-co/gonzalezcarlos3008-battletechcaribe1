@@ -7,7 +7,15 @@ export function resolveImageUrl(imageUrl) {
 }
 
 async function request(path, options = {}) {
-  const res = await fetch(`${API_URL}${path}`, options);
+  const res = await fetch(`${API_URL}${path}`, {
+    ...options,
+    headers: {
+      // Evita la página de advertencia interstitial que ngrok sirve en
+      // dominios *.ngrok-free.app cuando no hay este header presente.
+      'ngrok-skip-browser-warning': 'true',
+      ...options.headers,
+    },
+  });
   if (res.status === 204) return null;
 
   const isJson = res.headers.get('content-type')?.includes('application/json');
