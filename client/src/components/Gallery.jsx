@@ -1,4 +1,4 @@
-import { useCloset } from '../context/ClosetContext.jsx';
+import { useCloset } from '../hooks/useCloset.js';
 import FilterBar from './FilterBar.jsx';
 import GarmentCard from './GarmentCard.jsx';
 

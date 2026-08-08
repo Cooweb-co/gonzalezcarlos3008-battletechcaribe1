@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useCloset } from '../context/ClosetContext.jsx';
+import { useCloset } from '../hooks/useCloset.js';
 
 export default function Toast() {
   const { notice, dismissNotice } = useCloset();

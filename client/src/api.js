@@ -1,4 +1,4 @@
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000';
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
 /** Convierte una URL de imagen relativa (/uploads/..) en una URL absoluta al backend. */
 export function resolveImageUrl(imageUrl) {

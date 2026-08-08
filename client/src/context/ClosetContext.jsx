@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   createFavoriteOutfit,
   createGarment,
@@ -8,8 +8,7 @@ import {
   fetchGarments,
   fetchRandomOutfit,
 } from '../api.js';
-
-const ClosetContext = createContext(null);
+import { ClosetContext } from './closetContext.js';
 
 export function ClosetProvider({ children }) {
   const [garments, setGarments] = useState([]);
@@ -169,10 +168,4 @@ export function ClosetProvider({ children }) {
   );
 
   return <ClosetContext.Provider value={value}>{children}</ClosetContext.Provider>;
-}
-
-export function useCloset() {
-  const ctx = useContext(ClosetContext);
-  if (!ctx) throw new Error('useCloset debe usarse dentro de <ClosetProvider>');
-  return ctx;
 }

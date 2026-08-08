@@ -1,4 +1,4 @@
-import { useCloset } from '../context/ClosetContext.jsx';
+import { useCloset } from '../hooks/useCloset.js';
 import { CATEGORIES, SEASONS } from '../constants.js';
 
 export default function FilterBar() {

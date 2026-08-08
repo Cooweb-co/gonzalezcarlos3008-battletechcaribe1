@@ -4,6 +4,9 @@
   "description": "API para Closet Matcher: gestiona prendas, genera outfits y persiste favoritos.",
   "type": "module",
   "main": "src/index.js",
+  "engines": {
+    "node": ">=18.18"
+  },
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js"

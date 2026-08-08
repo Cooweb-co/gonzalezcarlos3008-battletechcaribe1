@@ -1,4 +1,4 @@
-import { useCloset } from '../context/ClosetContext.jsx';
+import { useCloset } from '../hooks/useCloset.js';
 import OutfitSlot from './OutfitSlot.jsx';
 
 export default function FavoritesList() {

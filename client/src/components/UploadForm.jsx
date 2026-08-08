@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useCloset } from '../context/ClosetContext.jsx';
+import { useCloset } from '../hooks/useCloset.js';
 import { CATEGORIES, SEASONS } from '../constants.js';
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
