@@ -83,9 +83,15 @@ npm run dev       # http://localhost:5173
 # Frontend: genera client/dist (estático, para cualquier hosting estático)
 cd client && npm run build
 
-# Backend: no requiere build, corre directo con Node
-cd server && npm start
+# Backend: empaqueta con esbuild en un único archivo autocontenido
+cd server && npm run build   # genera server/dist/index.cjs
+npm start                    # node dist/index.cjs
 ```
+
+El bundle del backend (`dist/index.cjs`) no necesita `node_modules` en
+producción: todas las dependencias quedan incluidas en ese único archivo,
+así que basta con subir `dist/index.cjs` + `package.json` (para los
+metadatos/`engines`) y configurar las variables de entorno del hosting.
 
 ### Variables de entorno
 

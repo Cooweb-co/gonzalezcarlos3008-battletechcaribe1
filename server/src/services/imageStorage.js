@@ -2,11 +2,13 @@ import { v2 as cloudinary } from 'cloudinary';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, unlink, writeFile } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { GARMENTS_BUCKET, supabase } from '../supabaseClient.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const uploadsDir = path.join(__dirname, '..', '..', 'uploads');
+// Se resuelve contra el cwd del proceso (la raíz de server/, tal como lo
+// deja `npm start`/`npm run dev`) en vez de import.meta.url: tras el build
+// con esbuild todo el código queda en un único dist/index.js, por lo que
+// una ruta relativa al archivo fuente original ya no sería correcta.
+const uploadsDir = path.join(process.cwd(), 'uploads');
 if (!existsSync(uploadsDir)) mkdirSync(uploadsDir, { recursive: true });
 
 const cloudinaryEnabled = Boolean(
